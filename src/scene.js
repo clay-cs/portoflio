@@ -3,10 +3,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-import certImage from '../assets/cpts.webp'; // inlined, so WebGL can use it when the page is opened from disk
+import cpts from '../assets/cpts.webp';
 
-const BG = 0x06090b;
+const BG = 0x010202;
 const RED = new THREE.Color(1.5, 0.12, 0.08);
 const LIME = new THREE.Color(0.5, 1.35, 0.2);
 const END_Z = -61;
@@ -122,7 +123,7 @@ export function createScene(el, { reduced, onOwned }) {
   renderer.toneMappingExposure = 1.15;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
-  scene.fog = new THREE.FogExp2(0x0a1013, 0.026);
+  scene.fog = new THREE.FogExp2(BG, 0.03);
   const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 160);
 
   // Small studio of strip lights: gives painted metal something to reflect
@@ -133,12 +134,25 @@ export function createScene(el, { reduced, onOwned }) {
   put(18, 0.1, 18, 0, -4.5, 0, 0.12);
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(studio, 0.03).texture;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.035; // the hall lights are off
   pm.dispose();
 
-  scene.add(new THREE.HemisphereLight(0xdfeaf0, 0x20262a, 0.35));
+  scene.add(new THREE.HemisphereLight(0xdfeaf0, 0x20262a, 0.03));
   const lamp = (c, i, d, x, y, z) => { const l = new THREE.PointLight(c, i, d, 1.7); l.position.set(x, y, z); scene.add(l); return l; };
-  for (const z of [11, 2, -7, -17, -27, -37, -47, -56]) lamp(0xeaf3f7, 17, 15, 0, 3.5, z);
+
+  // --- flashlight: the only real light in here ----------------------------
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const torch = new THREE.SpotLight(0xfff1dc, 0, 60, 0.6, 0.6, 1.4);
+  torch.map = canvas(512, 512, (g) => { // reflector pattern: hot core, rings, weak spill
+    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
+    const s = g.createRadialGradient(256, 256, 0, 256, 256, 256);
+    for (const [k, v] of [[0, 255], [0.16, 235], [0.3, 150], [0.4, 108], [0.46, 122], [0.5, 92], [0.7, 58], [0.9, 34], [0.97, 0], [1, 0]]) s.addColorStop(k, `rgb(${v},${v},${v})`);
+    g.fillStyle = s; g.fillRect(0, 0, 512, 512);
+  });
+  torch.castShadow = true; torch.shadow.mapSize.set(1024, 1024); torch.shadow.camera.near = 0.25; torch.shadow.bias = -0.0006; torch.shadow.normalBias = 0.012; torch.shadow.radius = 3;
+  scene.add(torch, torch.target);
+  const bounce = new THREE.HemisphereLight(0xe8dccb, 0x6b655c, 0); scene.add(bounce); // light coming back off whatever the beam hits
+  const spark = lamp(0xa8ff5a, 0, 5, 0, 2.8, 0);  // travels with the packet
 
   // --- racks -------------------------------------------------------------
   const racks = [];
@@ -158,6 +172,7 @@ export function createScene(el, { reduced, onOwned }) {
     list.forEach((r, i) => { place(r); m.setMatrixAt(i, M); });
     m.frustumCulled = false;
     if (flip) m.scale.y = -1; // reflection under the floor
+    else m.castShadow = m.receiveShadow = true;
     scene.add(m);
     return m;
   };
@@ -178,7 +193,7 @@ export function createScene(el, { reduced, onOwned }) {
   const turn = (r) => Q.setFromAxisAngle(UP, -r.s * Math.PI / 2);
   for (let v = 0; v < 6; v++) {
     const list = racks.filter((r) => r.v === v), t = cabinet();
-    const mat = new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 1.5, roughness: 0.46, metalness: 0.55 });
+    const mat = new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.46, metalness: 0.55 });
     const [top] = both(face, mat, list, (r) => M.compose(V(front(r) + r.s * 0.066 - r.s * 0.068, 1.13, r.z), turn(r), ONE));
     top.userData.list = list; pickable.push(top);
   }
@@ -226,7 +241,16 @@ export function createScene(el, { reduced, onOwned }) {
   };
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 84), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.position.z = -25;
-  scene.add(floor);
+  floor.receiveShadow = true; scene.add(floor);
+  // the clay mark, painted on the floor and half worn off
+  const stencil = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.865), new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.8, map: canvas(1132, 576, (g) => {
+    g.setTransform(4, 0, 0, 4, 0, 128); g.lineWidth = 17; g.miterLimit = 8; g.strokeStyle = '#dfe5e0';
+    g.stroke(new Path2D('M76 8.5H24L8.5 24V56L24 71.5H76M127 8.5H171L186.5 24V80M186 37H141L129.5 46V62L139 71.5H186M217.5 0V56L233 71.5H274M274.5 0V88L259 103.5H219'));
+    g.fillStyle = '#a5ee3a'; g.fillRect(90, -32, 17, 112);
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 2600; i++) { g.globalAlpha = rnd() * 0.8; const r = rnd(); g.fillRect(rnd() * 283, -32 + rnd() * 144, 0.4 + r * r * r * 9, 0.3 + rnd() * 0.9); }
+  }) }));
+  stencil.rotation.x = -Math.PI / 2; stencil.position.set(0.05, 0.006, 5.9); stencil.renderOrder = 3; stencil.receiveShadow = true; scene.add(stencil);
   // contact shading along the cabinets and under the desk
   const soft = canvas(64, 64, (g) => { const s = g.createLinearGradient(0, 0, 64, 0); s.addColorStop(0, '#000'); s.addColorStop(0.25, '#000a'); s.addColorStop(1, '#0000'); g.fillStyle = s; g.fillRect(0, 0, 64, 64); });
   for (const s of [-1, 1]) {
@@ -252,7 +276,7 @@ export function createScene(el, { reduced, onOwned }) {
   // linear lights over the aisle
   const lights = [], housings = [];
   for (let z = 13.8; z > END_Z + 3; z -= 2.4) for (const x of [-0.62, 0.62]) { lights.push([x, 3.93, z, 0.09, 0.02, 1.7]); housings.push([x, 3.975, z, 0.15, 0.07, 1.78], [x, 4.3, z - 0.6, 0.012, 0.6, 0.012], [x, 4.3, z + 0.6, 0.012, 0.6, 0.012]); }
-  both(unit, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 2.05, 2.15) }), lights, solid);
+  both(unit, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.013, 0.014) }), lights, solid);
   both(unit, dark, housings, solid);
 
   // ladder trays over each inner row, with cable bundles and a yellow fibre duct
@@ -304,7 +328,7 @@ export function createScene(el, { reduced, onOwned }) {
   const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1), new THREE.MeshBasicMaterial({ map: boards[0], color: new THREE.Color(1.1, 1.1, 1.1) }));
   board.position.set(0, 3.55, 0.2); block(3.3, 1.1, 0.08, 0, 3.55, 0.14, plastic); end.add(board);
   end.position.z = END_Z + 1;
-  scene.add(end);
+  end.traverse((o) => { if (o.isMesh && o.material !== coreGlow) o.castShadow = o.receiveShadow = true; }); scene.add(end);
   for (const o of [end]) { const m = o.clone(); m.scale.y = -1; scene.add(m); }
 
   // --- attack path: one lit fibre that runs through the trays --------------
@@ -328,16 +352,22 @@ export function createScene(el, { reduced, onOwned }) {
   scene.add(packet);
   for (const [name, r] of hops) { // aisle blade signs
     const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.13, 0.012), [plastic, plastic, plastic, plastic, new THREE.MeshStandardMaterial({ map: sign(name), roughness: 0.6 }), plastic]);
-    b.position.set(r.s * 1.27, 2.36, r.z + 0.4); scene.add(b);
+    b.position.set(r.s * 1.27, 2.36, r.z + 0.4); b.castShadow = b.receiveShadow = true; scene.add(b);
   }
 
   // --- certificate screen: lowered from the ceiling for its section ---------
   const CW = 2.7, CH = CW * 1406 / 1988, CZ = -53;
-  const certTex = new THREE.TextureLoader().load(certImage, () => { dirty = true; });
-  certTex.colorSpace = THREE.SRGBColorSpace; certTex.anisotropy = 16;
+  const CERTS = { cpts: [cpts, 0x9a5cff] };
+  for (const [k, c] of [['crta', 0xff2a1c], ['ad-rts', 0xb4ff1a], ['crt-id', 0xff3a14], ['crt-coi', 0xff8a14], ['mcrta', 0xffb02e], ['k8s-rta', 0x22ff66], ['cpia', 0x1fd8f0], ['csf', 0x5cff3a]]) CERTS[k] = [`assets/${k}.webp`, c];
+  const certTex = (k) => {
+    const c = CERTS[k];
+    if (!c[2]) { c[2] = new THREE.TextureLoader().load(c[0], () => { dirty = true; }); c[2].colorSpace = THREE.SRGBColorSpace; c[2].anisotropy = 16; }
+    return c[2];
+  };
+  let shown = 'cpts', next = 'cpts', power = 1;
   const panel = new THREE.Group();
   const bar = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(unit, m); b.scale.set(w, h, d); b.position.set(x, y, z); panel.add(b); };
-  const certMesh = new THREE.Mesh(new THREE.PlaneGeometry(CW, CH), new THREE.MeshBasicMaterial({ map: certTex, color: new THREE.Color(1.12, 1.12, 1.12) }));
+  const certMesh = new THREE.Mesh(new THREE.PlaneGeometry(CW, CH), new THREE.MeshBasicMaterial({ map: certTex('cpts'), color: new THREE.Color(1.12, 1.12, 1.12) }));
   certMesh.position.z = 0.045; panel.add(certMesh);
   bar(CW + 0.05, CH + 0.05, 0.07, 0, 0, 0, plastic);
   for (const s of [-1, 1]) {
@@ -350,22 +380,30 @@ export function createScene(el, { reduced, onOwned }) {
   const panelMirror = panel.clone(); panelMirror.scale.y = -1; scene.add(panelMirror);
   const certLight = lamp(0x9a5cff, 0, 8, 0, 1.6, CZ + 1.3);
 
-  // dust in the light
-  const dp = new Float32Array(1500).map((_, i) => (i % 3 === 0 ? (rnd() - 0.5) * 8 : i % 3 === 1 ? rnd() * 4 : 12 - rnd() * 70));
-  const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dp, 3));
-  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0x9fc4ba, size: 0.008, transparent: true, opacity: 0.35, depthWrite: false }));
-  dust.material.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <logdepthbuf_vertex>', 'gl_PointSize = min(gl_PointSize, 3.0);\n#include <logdepthbuf_vertex>'); };
-  scene.add(dust);
+  // dust: a cloud that stays around the walker, visible only inside the beam
+  const DN = 1500, dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DN * 3).map(() => rnd()), 3));
+  const dustMat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 }, px: { value: 900 }, on: { value: 0 }, cam: { value: V(0, 0, 0) }, from: { value: V(0, 0, 0) }, dir: { value: V(0, 0, -1) } },
+    vertexShader: `uniform float t, px, on; uniform vec3 cam, from, dir; varying float a;
+      void main(){ vec3 b=vec3(5.,3.2,7.); vec3 w=position*b+vec3(sin(t*.21+position.y*40.)*.25+t*.03,sin(t*.17+position.x*50.)*.2-t*.012,cos(t*.19+position.z*30.)*.25);
+      vec3 p=mod(w-cam,b)-b*.5+cam; vec3 q=p-from; float d=length(q), c=dot(q/d,dir); vec4 m=viewMatrix*vec4(p,1.);
+      a=on*(smoothstep(.86,.985,c)*.75+smoothstep(.975,.998,c)*.8)/(1.+d*d*.28)*smoothstep(.25,.7,d)*(.35+.65*fract(position.x*91.));
+      gl_Position=a<.004?vec4(2.,2.,2.,1.):projectionMatrix*m; gl_PointSize=clamp(px*.0075*(.5+fract(position.y*57.))/-m.z,1.,px*.011); }`,
+    fragmentShader: 'varying float a; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(vec3(1.,.95,.86)*a*(1.-smoothstep(.3,1.,d)),1.); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; scene.add(dust);
 
   // --- camera route: [beat, position, target] -----------------------------
   const route = [
-    [0, V(0.1, 1.5, 10.35), V(0, 1.05, 0)],
-    [1, V(-0.95, 1.4, 0.4), V(1.5, 1.2, -3.2)],
-    [2, V(0.15, 1.5, -6.2), V(0, 1.5, -26)],
-    [3, V(-0.75, 1.5, -12.6), V(1.5, 1.32, -15.6)],
-    [4, V(-0.3, 3.35, -22), V(0.1, 1.1, -33)],
+    [0, V(0.1, 1.56, 10.35), V(0, 1.1, 0)],
+    [1, V(-0.85, 1.56, 0.4), V(1.5, 1.2, -3.2)],
+    [2, V(0.15, 1.56, -6.2), V(0, 1.35, -20)],
+    [3, V(-0.75, 1.56, -12.6), V(1.5, 1.32, -15.6)],
+    [4, V(-0.25, 1.56, -24), V(0.25, 1.4, -38)],
     [5, V(-0.3, 1.55, CZ + 3.4), V(0, 1.72, CZ)],
-    [6, V(1.1, 1.15, -55), V(0, 2.35, END_Z)]
+    [6, V(0.9, 1.5, -55), V(0, 2.2, END_Z)]
   ];
   const look = V(0, 0, 0), eye = V(0, 0, 0);
   const aim = (b) => {
@@ -381,17 +419,32 @@ export function createScene(el, { reduced, onOwned }) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.28, 0.5, 0.9);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // air lit by the beam, vignette, and grain so the dark never bands
+  const lens = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, t: { value: 0 }, at: { value: new THREE.Vector2(0.5, 0.5) }, ar: { value: 1 }, on: { value: 0 } },
+    vertexShader: 'varying vec2 u; void main(){ u=uv; gl_Position=vec4(position.xy,0.,1.); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float t, ar, on; uniform vec2 at; varying vec2 u;
+      float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+      void main(){ vec3 c=texture2D(tDiffuse,u).rgb; float d=length((u-at)*vec2(ar,1.));
+        c+=vec3(1.,.95,.86)*on*(.05*exp(-d*d*9.)+.03*exp(-d*d*2.2))*(1.-c);
+        c*=1.-.3*smoothstep(.45,1.05,length((u-.5)*vec2(1.15,1.)*1.5));
+        c+=(h(gl_FragCoord.xy+fract(t)*917.)-.5)*.022; gl_FragColor=vec4(c,1.); }`
+  });
+  composer.addPass(lens);
 
   let want = 0, now = 0, clock = 0, last = 0, paused = false, owned = -1, dirty = true;
-  const ptr = { x: 0, y: 0, sx: 0, sy: 0 };
+  const ptr = { x: 0, y: 0, sx: 0, sy: 0, live: false };
+  const beam = { x: 0, y: 0, vx: 0, vy: 0 }, hit = V(0, 0, 0), dir = V(0, 0, 0), right = V(0, 0, 0), from = V(0, 0, 0), was = V(0, 0, 0), cast = new THREE.Raycaster(), spot = new THREE.Vector2();
+  let pace = 0, stride = 0, intro = reduced ? 9 : 0, wide = true;
   let quality = 1, slow = 0, seen = 0;
   const size = () => {
     const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio || 1, w < 820 ? 1.5 : 1.6) * quality;
     renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
     composer.setPixelRatio(pr); composer.setSize(w, h);
     bloom.resolution.set(w / 2, h / 2);
-    ledMat.uniforms.px.value = pr;
+    ledMat.uniforms.px.value = pr; dustMat.uniforms.px.value = h * pr;
     camera.aspect = w / h; camera.fov = w < h ? 64 : 52;
+    wide = w > 820; lens.uniforms.ar.value = w / h;
     // keep the vanishing point clear of the text: right on desktop, up on phones
     if (w > 820) camera.setViewOffset(w, h, -w * 0.19, 0, w, h);
     else camera.setViewOffset(w, h, 0, h * 0.2, w, h);
@@ -407,14 +460,43 @@ export function createScene(el, { reduced, onOwned }) {
     if (Math.abs(now - want) < 0.0004) now = want;
     ptr.sx = THREE.MathUtils.damp(ptr.sx, ptr.x, 4, dt); ptr.sy = THREE.MathUtils.damp(ptr.sy, ptr.y, 4, dt);
     aim(now);
-    camera.position.copy(eye).add(V(ptr.sx * 0.16, -ptr.sy * 0.08 + Math.sin(clock * 0.5) * 0.012, 0));
-    camera.lookAt(look.x + ptr.sx * 0.5, look.y - ptr.sy * 0.25, look.z);
+    // walking: steps come from distance covered, at a pace legs can manage
+    if (now < 0.5) eye.z += 3.2 * (1 - THREE.MathUtils.smoothstep(intro, 0.5, 4.2)); // steps in from the door
+    intro += dt;
+    const speed = reduced || paused ? 0 : Math.min(was.distanceTo(eye) / Math.max(dt, 0.004), 2.5); was.copy(eye);
+    pace = THREE.MathUtils.damp(pace, Math.min(speed / 1.3, 1), 5, dt);
+    stride += Math.min(speed, 2.1) * dt / 0.72 * Math.PI;
+    const step = Math.abs(Math.sin(stride)), sway = Math.sin(stride);
+    camera.position.copy(eye).add(V(ptr.sx * 0.1 + sway * 0.028 * pace, -ptr.sy * 0.05 + (step - 0.6) * 0.055 * pace + Math.sin(clock * 1.3) * 0.006, 0));
+    camera.lookAt(look.x + ptr.sx * 0.5 + sway * 0.05 * pace, look.y - ptr.sy * 0.25 - step * 0.04 * pace, look.z);
+    camera.rotateZ(sway * 0.006 * pace);
+    camera.updateMatrixWorld();
+
+    // the hand: follows the pointer with some weight, or searches on its own
+    const ax = ptr.live ? Math.max(ptr.x, wide ? -0.12 : -1) : (wide ? 0.38 : 0) + Math.sin(clock * 0.43) * 0.2 + Math.sin(clock * 0.97) * 0.06;
+    const ay = ptr.live ? -ptr.y : (wide ? -0.12 : 0.3) + Math.sin(clock * 0.61 + 1) * 0.14;
+    if (reduced) { beam.x = ax; beam.y = ay; }
+    else for (let k = 0; k < 2; k++) { const h = dt / 2; beam.vx += ((ax - beam.x) * 60 - beam.vx * 12) * h; beam.vy += ((ay - beam.y) * 60 - beam.vy * 12) * h; beam.x += beam.vx * h; beam.y += beam.vy * h; }
+    spot.set(beam.x + sway * 0.035 * pace + Math.sin(clock * 2.3) * 0.004, beam.y + step * 0.05 * pace + Math.sin(clock * 1.7) * 0.005);
+    cast.setFromCamera(spot, camera); dir.copy(cast.ray.direction);
+    const o = camera.position, till = (p, d, v) => (Math.abs(v) > 1e-4 && (p - d) / v > 0 ? (p - d) / v : 1e3);
+    const far = Math.min(till(dir.x > 0 ? FACE : -FACE, o.x, dir.x), till(dir.y > 0 ? 4.5 : 0, o.y, dir.y), till(END_Z + 1.6, o.z, dir.z), 24);
+    hit.copy(o).addScaledVector(dir, far);
+    right.setFromMatrixColumn(camera.matrixWorld, 0); from.copy(o).addScaledVector(right, 0.24); from.y -= 0.26;
+    torch.position.copy(from); torch.target.position.copy(hit); torch.target.updateMatrixWorld();
+    // switch clicks, catches, then holds
+    const lit = intro < 0.55 ? 0 : intro < 0.63 ? 0.5 : intro < 0.8 ? 0.04 : THREE.MathUtils.smoothstep(intro, 0.8, 1.05);
+    torch.intensity = 20 * Math.pow(THREE.MathUtils.clamp(far, 1.6, 15), 1.4) * lit * (1 + Math.sin(clock * 31) * 0.012 + Math.sin(clock * 7.3) * 0.015);
+    bounce.intensity = lit * 0.16;
+    lens.uniforms.at.value.set(spot.x / 2 + 0.5, spot.y / 2 + 0.5); lens.uniforms.on.value = lit; lens.uniforms.t.value = clock;
+    dustMat.uniforms.cam.value.copy(o); dustMat.uniforms.from.value.copy(from); dustMat.uniforms.dir.value.copy(hit).sub(from).normalize(); dustMat.uniforms.on.value = lit; dustMat.uniforms.t.value = clock;
 
     // the compromise front follows the scroll
     const prog = THREE.MathUtils.clamp(0.03 + now * 0.2, 0, 1);
     const n = Math.floor(prog * SEG);
     live.geometry.setDrawRange(0, n * 36);
     path.getPointAt(reduced ? prog : (clock * 0.07) % 1 * prog, packet.position);
+    spark.position.copy(packet.position); spark.intensity = 1.6;
     let count = 0, moved = false;
     racks.forEach((r, i) => {
       const goal = r.forced || prog - r.jit > (13.5 - r.z) / 74 ? 1 : 0;
@@ -432,12 +514,14 @@ export function createScene(el, { reduced, onOwned }) {
     const down = THREE.MathUtils.smoothstep(now, 4.25, 4.85) * (1 - THREE.MathUtils.smoothstep(now, 5.15, 5.6));
     panel.position.y = 1.72 + (1 - down) * 3.9; panelMirror.position.y = -panel.position.y;
     panel.visible = panelMirror.visible = down > 0.001;
-    certLight.intensity = down * 7;
+    // changing certificate: the screen drops out, then comes up with the next one
+    if (next !== shown) { power = reduced || paused ? 0 : Math.max(0, power - dt * 9); if (!power && certTex(next).image) { shown = next; certMesh.material.map = certTex(shown); certLight.color.set(CERTS[shown][1]); } dirty = true; }
+    else if (power < 1) { power = reduced || paused ? 1 : Math.min(1, power + dt * 3.5); dirty = true; }
+    certMesh.material.color.setScalar(1.12 * power * power);
+    certLight.intensity = down * 9 * power;
     const b = boards[c > 0.5 ? 1 : 0];
     if (board.material.map !== b) board.material.map = b;
     ledMat.uniforms.t.value = clock;
-
-    dust.position.y = Math.sin(clock * 0.12) * 0.25;
 
   };
 
@@ -465,10 +549,11 @@ export function createScene(el, { reduced, onOwned }) {
 
   const ray = new THREE.Raycaster();
   return {
-    setBeat(b) { want = b; dirty = true; },
-    jump() { now = want; },
-    setPointer(x, y) { ptr.x = x; ptr.y = y; },
+    setBeat(b) { want = b; dirty = true; if (b > 3.2 && location.protocol !== 'file:') Object.keys(CERTS).forEach(certTex); },
+    jump() { now = want; if (want > 0.3) intro = 9; aim(now); was.copy(eye); },
+    setPointer(x, y) { ptr.x = x; ptr.y = y; ptr.live = true; },
     setPaused(p) { paused = p; dirty = true; },
+    showCert(k) { next = k; certTex(k); dirty = true; },
     overCert(x, y) {
       if (!panel.visible) return false;
       ray.setFromCamera(new THREE.Vector2(x, y), camera);

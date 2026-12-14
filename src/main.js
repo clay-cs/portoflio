@@ -27,6 +27,16 @@ for (const box of document.querySelectorAll('[data-list]')) {
 const viewer = $('#viewer');
 const cert = $('#open-cert');
 cert.addEventListener('click', () => viewer.showModal());
+const picks = [...document.querySelectorAll('[data-cert]')];
+for (const b of picks) b.addEventListener('click', () => {
+  for (const o of picks) o.setAttribute('aria-pressed', o === b);
+  for (const img of document.querySelectorAll('.cert-img')) { img.src = `assets/${b.dataset.cert}.webp`; img.alt = `${b.querySelector('b').textContent} certificate awarded to Abdulloh Qurbonov`; }
+  $('#cert-id').replaceChildren(...[['strong', b.querySelector('span').textContent], ['span', b.dataset.by], ['span', `ID ${b.dataset.id}`]].map(([t, text]) => Object.assign(document.createElement(t), { textContent: text })));
+  $('#verify').hidden = !b.dataset.verify;
+  if (b.dataset.verify) $('#verify').href = b.dataset.verify;
+  if (location.protocol === 'file:') viewer.showModal(); // WebGL cannot read local images
+  else scene?.showCert(b.dataset.cert);
+});
 viewer.addEventListener('click', (e) => { if (e.target.tagName !== 'IMG') viewer.close(); });
 
 // Scroll position expressed as a fractional section index
@@ -77,7 +87,7 @@ addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
   const x = (e.clientX / innerWidth) * 2 - 1;
   const y = (e.clientY / innerHeight) * 2 - 1;
-  scene?.setPointer(x, y);
+  scene?.setPointer(x, y, true);
   document.body.classList.toggle('pointing', document.body.dataset.at === 'certificate' && !!scene?.overCert(x, -y));
 }, { passive: true });
 addEventListener('click', (e) => {

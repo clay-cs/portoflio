@@ -3,6 +3,7 @@
 // Ro'yxat bo'sh bo'lsa, sayt o'rniga LinkedIn havolasini ko'rsatadi.
 window.PROFILE = {
   experience: [
+    { title: 'Penetration Tester', place: 'ONESEC', dates: 'Sep 2026 – present' },
     { title: 'Frontend Developer', place: 'hacknow.uz', dates: 'Jan 2026 – present',
       text: 'Building and maintaining a cybersecurity education platform, with responsive, fast interfaces in React, Next.js and TypeScript.' },
     { title: 'Frontend Mentor', place: 'IT Education', dates: 'Jan – May 2025',
