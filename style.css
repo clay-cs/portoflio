@@ -12,9 +12,9 @@ img{display:block;max-width:100%;height:auto}
 .skip{position:fixed;z-index:9;top:8px;left:8px;padding:10px 14px;background:var(--own);color:var(--bg);translate:0 -200%}
 .skip:focus{translate:0}
 
-#stage{position:fixed;inset:0;height:100lvh;background:var(--bg) center/cover}
-#stage.still{background-image:url(assets/poster.webp)}
-#scene{display:block;width:100%;height:100%}
+#stage{position:fixed;inset:0;height:100lvh;background:var(--bg) url(assets/poster.webp) center/cover}
+#scene{display:block;width:100%;height:100%;opacity:0;transition:opacity .7s}
+.live #scene{opacity:1}
 #stage::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#050807f5,#050807d9 30%,#05080759 46%,transparent 60%)}
 
 header{position:fixed;z-index:3;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px var(--side) 34px;background:linear-gradient(#050807e6,#05080799 50%,transparent);pointer-events:none}
@@ -33,7 +33,7 @@ p{margin:0 0 16px;text-wrap:pretty}
 .role{color:var(--own);font-weight:500;font-size:18px}
 .nick{margin:6px 0 24px}
 .nick svg{display:block;height:clamp(58px,6.2vw,92px);width:auto}
-.cur{animation:cur 1s steps(1) 4}@keyframes cur{50%{opacity:0}}
+.live ~ main .cur{animation:cur 1s steps(1) 4}@keyframes cur{50%{opacity:0}}
 .go{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center;margin-top:28px}
 .go a,.go button{display:inline-flex;align-items:center;min-height:46px}
 .go .main{border:0;font:inherit;cursor:pointer;background:var(--own);color:var(--bg);font-weight:500;text-decoration:none;padding:0 20px;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
@@ -67,6 +67,7 @@ dt{color:var(--soft);font-size:14px;border-top:1px solid var(--line);padding-top
 dd{margin:0 0 12px;font-weight:500;overflow-wrap:anywhere}
 
 .hud{position:fixed;z-index:3;right:var(--side);bottom:18px;display:flex;align-items:center;gap:18px;font-size:14px;color:var(--soft);}
+#owned:empty{display:none}
 #owned{background:#050807cc;padding:10px 14px;color:var(--ink)}
 .hud button,dialog button{font:inherit;color:var(--ink);background:#050807cc;border:1px solid var(--line);min-height:44px;padding:0 16px;cursor:pointer}
 .hud button:hover,dialog button:hover{border-color:var(--own);color:var(--own)}
@@ -78,6 +79,7 @@ dialog button{display:block;margin:12px auto 0}
 
 @media(max-width:1180px){#owned{display:none}}
 @media(max-width:820px){
+  #stage{background-image:url(assets/poster-m.webp)}
   header{padding:8px 18px 22px}.mark{display:none!important}
   nav{width:100%;justify-content:space-between;gap:16px;font-size:14px;overflow-x:auto;scrollbar-width:none;pointer-events:auto}nav a{flex:none}
   #stage::after{background:linear-gradient(transparent 12%,#050807b3 48%,#050807e6)}
@@ -89,5 +91,5 @@ dialog button{display:block;margin:12px auto 0}
   #certificate{align-items:flex-end;padding-bottom:84px}
   #certificate h2{font-size:32px;margin-bottom:12px}.certs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;border:0}.certs button{display:block;min-height:44px;padding:0;text-align:center;border:1px solid var(--line);background:#050807b3}.certs span{display:none}.certs b{font-size:17px}.certs [aria-pressed=true]{border-color:var(--own)}.certs [aria-pressed=true]::before{content:none}.cert-id{margin-top:12px;font-size:13px}.cert-id strong{display:block;font-size:15px}#certificate .go{margin-top:10px}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.cur{animation:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.live ~ main .cur{animation:none}#scene{transition:none}}
 @media(min-width:821px) and (max-height:760px){#certificate h2{font-size:40px;margin-bottom:12px}#certificate{padding-top:84px;padding-bottom:60px}.certs button{min-height:36px;padding:2px 0}.cert-id{margin-top:10px}.cert-id + .go{margin-top:10px}}

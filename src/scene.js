@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
-import cpts from '../assets/cpts.webp';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BG = 0x010202;
 const RED = new THREE.Color(1.5, 0.12, 0.08);
@@ -117,7 +117,10 @@ const sign = (text) => canvas(512, 128, (g) => {
   g.fillStyle = '#14181a'; g.textAlign = 'left'; g.font = '600 72px "Chakra Petch", sans-serif'; g.fillText(text, 142, 68);
 });
 
-export function createScene(el, { reduced, onOwned }) {
+// Building the hall takes a while on slow machines: hand the page back between steps
+const tick = () => new Promise((ok) => setTimeout(ok));
+
+export async function createScene(el, { reduced, onOwned, onReady }) {
   const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -154,6 +157,7 @@ export function createScene(el, { reduced, onOwned }) {
   const bounce = new THREE.HemisphereLight(0xe8dccb, 0x6b655c, 0); scene.add(bounce); // light coming back off whatever the beam hits
   const spark = lamp(0xa8ff5a, 0, 5, 0, 2.8, 0);  // travels with the packet
 
+  await tick();
   // --- racks -------------------------------------------------------------
   const racks = [];
   for (let i = -16; i < 72; i++) {
@@ -193,6 +197,7 @@ export function createScene(el, { reduced, onOwned }) {
   const turn = (r) => Q.setFromAxisAngle(UP, -r.s * Math.PI / 2);
   for (let v = 0; v < 6; v++) {
     const list = racks.filter((r) => r.v === v), t = cabinet();
+    await tick();
     const mat = new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.46, metalness: 0.55 });
     const [top] = both(face, mat, list, (r) => M.compose(V(front(r) + r.s * 0.066 - r.s * 0.068, 1.13, r.z), turn(r), ONE));
     top.userData.list = list; pickable.push(top);
@@ -209,6 +214,7 @@ export function createScene(el, { reduced, onOwned }) {
   const tint = (i) => { col.copy(RED).lerp(LIME, racks[i].own); for (const m of bars) m.setColorAt(i, col); };
   racks.forEach((_, i) => tint(i));
 
+  await tick();
   // blinking activity LEDs
   const pos = [], phase = [];
   for (const r of racks) if (Math.abs(r.x) < 3) for (let k = 0; k < 12; k++) {
@@ -229,6 +235,7 @@ export function createScene(el, { reduced, onOwned }) {
   });
   scene.add(new THREE.Points(ledGeo, ledMat));
 
+  await tick();
   // --- hall --------------------------------------------------------------
   const [tiles, scuff] = floorMaps();
   const floorMat = new THREE.MeshStandardMaterial({ map: tiles, roughnessMap: scuff, roughness: 0.85, metalness: 0.15, transparent: true });
@@ -273,6 +280,7 @@ export function createScene(el, { reduced, onOwned }) {
   const pipe = (r, x, y, color, rough) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 76, 20), new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.5 })); m.rotation.x = Math.PI / 2; m.position.set(x, y, -24); scene.add(m); };
   pipe(0.3, -3.3, 4.15, 0x9aa3a7, 0.4); pipe(0.3, 3.3, 4.15, 0x9aa3a7, 0.4); pipe(0.05, 0.95, 4.25, 0x8c1f18, 0.5); pipe(0.035, -0.95, 4.3, 0x7d868a, 0.4);
 
+  await tick();
   // linear lights over the aisle
   const lights = [], housings = [];
   for (let z = 13.8; z > END_Z + 3; z -= 2.4) for (const x of [-0.62, 0.62]) { lights.push([x, 3.93, z, 0.09, 0.02, 1.7]); housings.push([x, 3.975, z, 0.15, 0.07, 1.78], [x, 4.3, z - 0.6, 0.012, 0.6, 0.012], [x, 4.3, z + 0.6, 0.012, 0.6, 0.012]); }
@@ -293,18 +301,22 @@ export function createScene(el, { reduced, onOwned }) {
   for (let z = 12.4; z > -57; z -= 4.8) for (const s of [-1, 1]) duct.push([s * 1.66, 2.5, z, 0.12, 0.45, 0.1]);
   both(unit, yellow, duct, solid);
   const cords = [0x20476f, 0x20476f, 0x6f777a, 0x17191a, 0x6f777a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.65 }));
+  const loom = cords.map(() => []); // one mesh per cable colour
   for (const s of [-1, 1]) for (let k = 0; k < 11; k++) {
     const pts = []; for (let z = 13.5; z > -58.5; z -= 2) pts.push(V(s * 2.15 - 0.2 + (k % 6) * 0.075 + (rnd() - 0.5) * 0.035, 2.81 + Math.floor(k / 6) * 0.034 + rnd() * 0.012, z));
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 110, 0.017, 6), cords[k % 5]));
+    loom[k % 5].push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 90, 0.017, 5));
   }
   for (const r of racks) if (Math.abs(r.x) < 3 && rnd() < 0.55) for (let k = 0; k < 3; k++) {
     const z = r.z - 0.2 + k * 0.07 + rnd() * 0.04, x = r.s * (1.95 + k * 0.05);
     const c = new THREE.CatmullRomCurve3([V(x, 2.82, z - 0.25), V(x, 2.86, z - 0.08), V(x - r.s * 0.03, 2.6, z + rnd() * 0.06), V(x, RACK.h, z)]);
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(c, 12, 0.013, 5), cords[(k + r.v) % 5]));
+    loom[(k + r.v) % 5].push(new THREE.TubeGeometry(c, 10, 0.013, 4));
   }
+  await tick();
+  loom.forEach((parts, i) => { scene.add(new THREE.Mesh(mergeGeometries(parts), cords[i])); for (const p of parts) p.dispose(); });
 
   const plastic = new THREE.MeshStandardMaterial({ color: 0x0d0f10, roughness: 0.6, metalness: 0, envMapIntensity: 0.6 });
 
+  await tick();
   // --- end of the hall: the domain controller cage -------------------------
   const end = new THREE.Group();
   const block = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(unit, m); b.scale.set(w, h, d); b.position.set(x, y, z); end.add(b); return b; };
@@ -331,6 +343,7 @@ export function createScene(el, { reduced, onOwned }) {
   end.traverse((o) => { if (o.isMesh && o.material !== coreGlow) o.castShadow = o.receiveShadow = true; }); scene.add(end);
   for (const o of [end]) { const m = o.clone(); m.scale.y = -1; scene.add(m); }
 
+  await tick();
   // --- attack path: one lit fibre that runs through the trays --------------
   const near = (s, z) => racks.filter((r) => r.s === s && Math.abs(r.x) < 3).reduce((a, b) => (Math.abs(b.z - z) < Math.abs(a.z - z) ? b : a));
   const hops = [['WEB01', near(-1, -5)], ['FS01', near(1, -14)], ['SQL01', near(-1, -23)], ['ADM-WS', near(1, -33)], ['CA01', near(-1, -44)]];
@@ -355,26 +368,26 @@ export function createScene(el, { reduced, onOwned }) {
     b.position.set(r.s * 1.27, 2.36, r.z + 0.4); b.castShadow = b.receiveShadow = true; scene.add(b);
   }
 
+  await tick();
   // --- certificate screen: lowered from the ceiling for its section ---------
   const CW = 2.7, CH = CW * 1406 / 1988, CZ = -53;
-  const CERTS = { cpts: [cpts, 0x9a5cff] };
-  for (const [k, c] of [['crta', 0xff2a1c], ['ad-rts', 0xb4ff1a], ['crt-id', 0xff3a14], ['crt-coi', 0xff8a14], ['mcrta', 0xffb02e], ['k8s-rta', 0x22ff66], ['cpia', 0x1fd8f0], ['csf', 0x5cff3a]]) CERTS[k] = [`assets/${k}.webp`, c];
+  const CERTS = {};
+  for (const [k, c] of [['cpts', 0x9a5cff], ['crta', 0xff2a1c], ['ad-rts', 0xb4ff1a], ['crt-id', 0xff3a14], ['crt-coi', 0xff8a14], ['mcrta', 0xffb02e], ['k8s-rta', 0x22ff66], ['cpia', 0x1fd8f0], ['csf', 0x5cff3a]]) {
+    const tex = new THREE.Texture(); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.flipY = false;
+    CERTS[k] = { tex, color: c, job: null };
+  }
   let local;
   const localImages = () => local ||= new Promise((ok) => { const s = document.createElement('script'); s.src = 'assets/certs.js'; s.onload = () => ok(window.CERT_IMAGES); document.head.append(s); });
-  const certTex = (k) => {
-    const c = CERTS[k];
-    if (!c[2]) {
-      c[2] = new THREE.Texture();
-      const load = (src) => new THREE.ImageLoader().load(src, (img) => { c[2].image = img; c[2].needsUpdate = true; dirty = true; });
-      if (k === 'cpts' || location.protocol !== 'file:') load(c[0]);
-      else localImages().then((all) => load(all[k]));
-      c[2].colorSpace = THREE.SRGBColorSpace; c[2].anisotropy = 16; }
-    return c[2];
-  };
+  const bitmaps = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' }); // decodes off the main thread
+  const loadCert = (k) => CERTS[k].job ||= (async () => {
+    const src = location.protocol === 'file:' ? (await localImages())[k] : `assets/screen/${k}.webp`;
+    const { tex } = CERTS[k];
+    tex.image = await bitmaps.loadAsync(src); tex.needsUpdate = true; renderer.initTexture(tex); dirty = true;
+  })().catch(() => { CERTS[k].job = null; });
   let shown = 'cpts', next = 'cpts', power = 1;
   const panel = new THREE.Group();
   const bar = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(unit, m); b.scale.set(w, h, d); b.position.set(x, y, z); panel.add(b); };
-  const certMesh = new THREE.Mesh(new THREE.PlaneGeometry(CW, CH), new THREE.MeshBasicMaterial({ map: certTex('cpts'), color: new THREE.Color(1.12, 1.12, 1.12) }));
+  const certMesh = new THREE.Mesh(new THREE.PlaneGeometry(CW, CH), new THREE.MeshBasicMaterial({ map: CERTS.cpts.tex, color: new THREE.Color(1.12, 1.12, 1.12) }));
   certMesh.position.z = 0.045; panel.add(certMesh);
   bar(CW + 0.05, CH + 0.05, 0.07, 0, 0, 0, plastic);
   for (const s of [-1, 1]) {
@@ -420,6 +433,7 @@ export function createScene(el, { reduced, onOwned }) {
     eye.lerpVectors(p0, p1, k); look.lerpVectors(l0, l1, k);
   };
 
+  await tick();
   // --- post, sizing, loop --------------------------------------------------
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
@@ -443,7 +457,7 @@ export function createScene(el, { reduced, onOwned }) {
   const ptr = { x: 0, y: 0, sx: 0, sy: 0, live: false };
   const beam = { x: 0, y: 0, vx: 0, vy: 0 }, hit = V(0, 0, 0), dir = V(0, 0, 0), right = V(0, 0, 0), from = V(0, 0, 0), was = V(0, 0, 0), cast = new THREE.Raycaster(), spot = new THREE.Vector2();
   let pace = 0, stride = 0, intro = reduced ? 9 : 0, wide = true;
-  let quality = 1, slow = 0, seen = 0;
+  let started = false, quality = 1, slow = 0, seen = 0;
   const size = () => {
     const w = el.clientWidth, h = el.clientHeight, pr = Math.min(devicePixelRatio || 1, w < 820 ? 1.5 : 1.6) * quality;
     renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
@@ -492,8 +506,7 @@ export function createScene(el, { reduced, onOwned }) {
     hit.copy(o).addScaledVector(dir, far);
     right.setFromMatrixColumn(camera.matrixWorld, 0); from.copy(o).addScaledVector(right, 0.24); from.y -= 0.26;
     torch.position.copy(from); torch.target.position.copy(hit); torch.target.updateMatrixWorld();
-    // switch clicks, catches, then holds
-    const lit = intro < 0.55 ? 0 : intro < 0.63 ? 0.5 : intro < 0.8 ? 0.04 : THREE.MathUtils.smoothstep(intro, 0.8, 1.05);
+    const lit = 1;
     torch.intensity = 20 * Math.pow(THREE.MathUtils.clamp(far, 1.6, 15), 1.4) * lit * (1 + Math.sin(clock * 31) * 0.012 + Math.sin(clock * 7.3) * 0.015);
     bounce.intensity = lit * 0.16;
     lens.uniforms.at.value.set(spot.x / 2 + 0.5, spot.y / 2 + 0.5); lens.uniforms.on.value = lit; lens.uniforms.t.value = clock;
@@ -523,7 +536,7 @@ export function createScene(el, { reduced, onOwned }) {
     panel.position.y = 1.72 + (1 - down) * 3.9; panelMirror.position.y = -panel.position.y;
     panel.visible = panelMirror.visible = down > 0.001;
     // changing certificate: the screen drops out, then comes up with the next one
-    if (next !== shown) { power = reduced || paused ? 0 : Math.max(0, power - dt * 9); if (!power && certTex(next).image) { shown = next; certMesh.material.map = certTex(shown); certLight.color.set(CERTS[shown][1]); } dirty = true; }
+    if (next !== shown) { power = reduced || paused ? 0 : Math.max(0, power - dt * 9); if (!power && CERTS[next].tex.image) { shown = next; certMesh.material.map = CERTS[shown].tex; certLight.color.set(CERTS[shown].color); } dirty = true; }
     else if (power < 1) { power = reduced || paused ? 1 : Math.min(1, power + dt * 3.5); dirty = true; }
     certMesh.material.color.setScalar(1.12 * power * power);
     certLight.intensity = down * 9 * power;
@@ -548,20 +561,33 @@ export function createScene(el, { reduced, onOwned }) {
     update(dt);
     composer.render();
     dirty = false;
+    if (!started) {
+      started = true; performance.mark('scene-ready'); onReady();
+      (async () => { for (const k of Object.keys(CERTS)) await loadCert(k); })(); // all certificates, quietly, in order
+    }
   };
 
   size();
+  // compile shaders and upload textures before the first frame, without freezing the page
+  aim(0); eye.z += 3.2; camera.position.copy(eye); camera.lookAt(look);
+  renderer.setRenderTarget(composer.renderTarget1);
+  const ready = renderer.compileAsync(scene, camera);
+  renderer.setRenderTarget(null);
+  await ready;
+  const maps = new Set();
+  scene.traverse((o) => { for (const m of [o.material].flat()) if (m) for (const k of ['map', 'bumpMap', 'emissiveMap', 'roughnessMap']) if (m[k]?.image && !maps.has(m[k])) maps.add(m[k]); });
+  for (const t of maps) { renderer.initTexture(t); await tick(); }
   addEventListener('resize', size);
   document.fonts?.ready.then(() => { dirty = true; });
   requestAnimationFrame(frame);
 
   const ray = new THREE.Raycaster();
   return {
-    setBeat(b) { want = b; dirty = true; if (b > 3.2) Object.keys(CERTS).forEach(certTex); },
+    setBeat(b) { want = b; dirty = true; },
     jump() { now = want; if (want > 0.3) intro = 9; aim(now); was.copy(eye); },
     setPointer(x, y) { ptr.x = x; ptr.y = y; ptr.live = true; },
     setPaused(p) { paused = p; dirty = true; },
-    showCert(k) { next = k; certTex(k); dirty = true; },
+    showCert(k) { next = k; loadCert(k); dirty = true; },
     overCert(x, y) {
       if (!panel.visible) return false;
       ray.setFromCamera(new THREE.Vector2(x, y), camera);

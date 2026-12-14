@@ -27,6 +27,7 @@ for (const box of document.querySelectorAll('[data-list]')) {
 const viewer = $('#viewer');
 const cert = $('#open-cert');
 cert.addEventListener('click', () => viewer.showModal());
+for (const e of ['pointerenter', 'focus']) cert.addEventListener(e, () => { new Image().src = $('#viewer img').src; });
 const picks = [...document.querySelectorAll('[data-cert]')];
 for (const b of picks) b.addEventListener('click', () => {
   for (const o of picks) o.setAttribute('aria-pressed', o === b);
@@ -51,16 +52,24 @@ function beat() {
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let scene = null;
-try {
-  scene = createScene($('#scene'), {
-    reduced: reduced.matches,
-    onOwned: (n, total) => { $('#owned').textContent = n < total ? `${n} of ${total} hosts owned. Click a red rack.` : `All ${total} hosts owned.`; }
-  });
-} catch (err) {
-  console.warn('3D scene unavailable:', err);
-  $('#stage').classList.add('still');
-  document.body.classList.add('flat');
-  $('.hud').hidden = true;
+async function start() {
+  try {
+    const made = await createScene($('#scene'), {
+      reduced: reduced.matches,
+      onReady: () => $('#stage').classList.add('live'),
+      onOwned: (n, total) => { $('#owned').textContent = n < total ? `${n} of ${total} hosts owned. Click a red rack.` : `All ${total} hosts owned.`; }
+    });
+    scene = made;
+    onScroll();
+    scene.jump();
+    if (pause.getAttribute('aria-pressed') === 'true') scene.setPaused(true);
+    const picked = document.querySelector('[data-cert][aria-pressed=true]').dataset.cert;
+    if (picked !== 'cpts') scene.showCert(picked);
+  } catch (err) {
+    console.warn('3D scene unavailable:', err);
+    document.body.classList.add('flat');
+    $('.hud').hidden = true;
+  }
 }
 
 function onScroll() {
@@ -80,7 +89,6 @@ function onScroll() {
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('resize', onScroll);
 onScroll();
-scene?.jump();
 
 addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
@@ -102,3 +110,6 @@ pause.addEventListener('click', () => {
   pause.textContent = on ? 'Play' : 'Pause';
   scene?.setPaused(on);
 });
+
+// Text first: the hall is built after the page has painted
+requestAnimationFrame(() => setTimeout(start));
