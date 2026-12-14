@@ -359,9 +359,16 @@ export function createScene(el, { reduced, onOwned }) {
   const CW = 2.7, CH = CW * 1406 / 1988, CZ = -53;
   const CERTS = { cpts: [cpts, 0x9a5cff] };
   for (const [k, c] of [['crta', 0xff2a1c], ['ad-rts', 0xb4ff1a], ['crt-id', 0xff3a14], ['crt-coi', 0xff8a14], ['mcrta', 0xffb02e], ['k8s-rta', 0x22ff66], ['cpia', 0x1fd8f0], ['csf', 0x5cff3a]]) CERTS[k] = [`assets/${k}.webp`, c];
+  let local;
+  const localImages = () => local ||= new Promise((ok) => { const s = document.createElement('script'); s.src = 'assets/certs.js'; s.onload = () => ok(window.CERT_IMAGES); document.head.append(s); });
   const certTex = (k) => {
     const c = CERTS[k];
-    if (!c[2]) { c[2] = new THREE.TextureLoader().load(c[0], () => { dirty = true; }); c[2].colorSpace = THREE.SRGBColorSpace; c[2].anisotropy = 16; }
+    if (!c[2]) {
+      c[2] = new THREE.Texture();
+      const load = (src) => new THREE.ImageLoader().load(src, (img) => { c[2].image = img; c[2].needsUpdate = true; dirty = true; });
+      if (k === 'cpts' || location.protocol !== 'file:') load(c[0]);
+      else localImages().then((all) => load(all[k]));
+      c[2].colorSpace = THREE.SRGBColorSpace; c[2].anisotropy = 16; }
     return c[2];
   };
   let shown = 'cpts', next = 'cpts', power = 1;
@@ -468,7 +475,8 @@ export function createScene(el, { reduced, onOwned }) {
     stride += Math.min(speed, 2.1) * dt / 0.72 * Math.PI;
     const step = Math.abs(Math.sin(stride)), sway = Math.sin(stride);
     camera.position.copy(eye).add(V(ptr.sx * 0.1 + sway * 0.028 * pace, -ptr.sy * 0.05 + (step - 0.6) * 0.055 * pace + Math.sin(clock * 1.3) * 0.006, 0));
-    camera.lookAt(look.x + ptr.sx * 0.5 + sway * 0.05 * pace, look.y - ptr.sy * 0.25 - step * 0.04 * pace, look.z);
+    const turn = 0.5 * Math.min(1, Math.abs(now - 5) * 2); // face the certificate squarely while picking one
+    camera.lookAt(look.x + ptr.sx * turn + sway * 0.05 * pace, look.y - ptr.sy * 0.25 - step * 0.04 * pace, look.z);
     camera.rotateZ(sway * 0.006 * pace);
     camera.updateMatrixWorld();
 
@@ -549,7 +557,7 @@ export function createScene(el, { reduced, onOwned }) {
 
   const ray = new THREE.Raycaster();
   return {
-    setBeat(b) { want = b; dirty = true; if (b > 3.2 && location.protocol !== 'file:') Object.keys(CERTS).forEach(certTex); },
+    setBeat(b) { want = b; dirty = true; if (b > 3.2) Object.keys(CERTS).forEach(certTex); },
     jump() { now = want; if (want > 0.3) intro = 9; aim(now); was.copy(eye); },
     setPointer(x, y) { ptr.x = x; ptr.y = y; ptr.live = true; },
     setPaused(p) { paused = p; dirty = true; },

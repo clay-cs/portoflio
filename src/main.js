@@ -34,8 +34,7 @@ for (const b of picks) b.addEventListener('click', () => {
   $('#cert-id').replaceChildren(...[['strong', b.querySelector('span').textContent], ['span', b.dataset.by], ['span', `ID ${b.dataset.id}`]].map(([t, text]) => Object.assign(document.createElement(t), { textContent: text })));
   $('#verify').hidden = !b.dataset.verify;
   if (b.dataset.verify) $('#verify').href = b.dataset.verify;
-  if (location.protocol === 'file:') viewer.showModal(); // WebGL cannot read local images
-  else scene?.showCert(b.dataset.cert);
+  scene?.showCert(b.dataset.cert);
 });
 viewer.addEventListener('click', (e) => { if (e.target.tagName !== 'IMG') viewer.close(); });
 
